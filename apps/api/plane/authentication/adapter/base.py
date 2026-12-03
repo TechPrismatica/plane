@@ -195,7 +195,7 @@ class Adapter:
             # Generate unique filename
             filename = f"{uuid.uuid4().hex}-user-avatar.{extension}"
 
-            storage = S3Storage(request=self.request)
+            storage = S3Storage()
 
             # Create file-like object from the size-bounded buffer
             file_obj = BytesIO(content)
@@ -255,7 +255,7 @@ class Adapter:
         try:
             if user.avatar_asset:
                 asset = FileAsset.objects.get(pk=user.avatar_asset_id, user_id=user.id)
-                storage = S3Storage(request=self.request)
+                storage = S3Storage()
                 storage.delete_files(object_names=[asset.asset.name])
 
                 # Delete the user avatar

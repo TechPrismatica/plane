@@ -112,6 +112,8 @@ INSTALLED_APPS = [
     "plane.license",
     "plane.api",
     "plane.authentication",
+    "plane.entra",
+    "plane.prismatica_integrations",
     # Third-party things
     "rest_framework",
     "corsheaders",
