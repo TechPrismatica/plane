@@ -3,7 +3,6 @@
 # See the LICENSE file for details.
 
 import json
-import os
 
 from django.http import JsonResponse
 from django.utils.decorators import method_decorator
@@ -17,7 +16,7 @@ from rest_framework.views import APIView
 from plane.app.permissions import ProjectEntityPermission, issue_hidden_from_guest
 from plane.authentication.session import BaseSessionAuthentication
 from plane.db.models import Issue
-from plane.license.utils.instance_value import get_configuration_value
+from plane.prismatica_integrations.config import get_integration_settings
 from plane.prismatica_integrations.handlers import alerts, github, gitlab, sentry, teams
 from plane.prismatica_integrations.parser import (
     verify_bearer_token,
@@ -30,9 +29,7 @@ from plane.prismatica_integrations.storage import serialize_dev_links
 
 
 def _cfg(*keys: tuple[str, str]) -> dict[str, str]:
-    pairs = [{"key": k, "default": os.environ.get(k, d)} for k, d in keys]
-    values = get_configuration_value(pairs)
-    return {k: (v or "") for (k, _), v in zip(keys, values)}
+    return get_integration_settings(list(keys))
 
 
 def _parse_json_body(request):

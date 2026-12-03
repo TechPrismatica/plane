@@ -4,14 +4,24 @@ import base64
 import hashlib
 import hmac
 import importlib.util
+import os
 from pathlib import Path
+import sys
+import types
 import unittest
+from unittest.mock import patch
 
 _PARSER_PATH = Path(__file__).resolve().parents[1] / "parser.py"
 _SPEC = importlib.util.spec_from_file_location("prismatica_parser", _PARSER_PATH)
 parser = importlib.util.module_from_spec(_SPEC)
 assert _SPEC and _SPEC.loader
 _SPEC.loader.exec_module(parser)
+
+_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.py"
+_CONFIG_SPEC = importlib.util.spec_from_file_location("prismatica_config", _CONFIG_PATH)
+config = importlib.util.module_from_spec(_CONFIG_SPEC)
+assert _CONFIG_SPEC and _CONFIG_SPEC.loader
+_CONFIG_SPEC.loader.exec_module(config)
 
 
 class ParserTests(unittest.TestCase):
@@ -72,6 +82,60 @@ class ParserTests(unittest.TestCase):
         teams_sig = base64.b64encode(hmac.new(b"teams-raw-secret", body, hashlib.sha256).digest()).decode()
         self.assertTrue(parser.verify_teams_hmac(body, f"HMAC {teams_sig}", teams_key_b64))
         self.assertFalse(parser.verify_teams_hmac(body, "HMAC wrong", teams_key_b64))
+
+
+class ConfigPrecedenceTests(unittest.TestCase):
+    def _run_with_mock_db(self, db_rows: dict[str, str], keys: list[tuple[str, str]]):
+        seen_batches = []
+
+        def fake_get_configuration_value(pairs):
+            seen_batches.append([p["key"] for p in pairs])
+            return [db_rows.get(p["key"], p["default"]) for p in pairs]
+
+        plane_mod = types.ModuleType("plane")
+        license_mod = types.ModuleType("plane.license")
+        utils_mod = types.ModuleType("plane.license.utils")
+        instance_mod = types.ModuleType("plane.license.utils.instance_value")
+        instance_mod.get_configuration_value = fake_get_configuration_value
+
+        with patch.dict(
+            sys.modules,
+            {
+                "plane": plane_mod,
+                "plane.license": license_mod,
+                "plane.license.utils": utils_mod,
+                "plane.license.utils.instance_value": instance_mod,
+            },
+        ):
+            result = config.get_integration_settings(keys)
+        return result, seen_batches
+
+    def test_non_empty_env_overrides_db(self):
+        with patch.dict(os.environ, {"GITLAB_WEBHOOK_SECRET": "env-secret"}, clear=False):
+            result, batches = self._run_with_mock_db(
+                {"GITLAB_WEBHOOK_SECRET": "stale-db-secret"},
+                [("GITLAB_WEBHOOK_SECRET", "")],
+            )
+        self.assertEqual(result["GITLAB_WEBHOOK_SECRET"], "env-secret")
+        self.assertEqual(batches, [])
+
+    def test_empty_env_falls_back_to_non_empty_db(self):
+        with patch.dict(os.environ, {"GITLAB_WEBHOOK_SECRET": ""}, clear=False):
+            result, batches = self._run_with_mock_db(
+                {"GITLAB_WEBHOOK_SECRET": "db-secret"},
+                [("GITLAB_WEBHOOK_SECRET", "default-val")],
+            )
+        self.assertEqual(result["GITLAB_WEBHOOK_SECRET"], "db-secret")
+        self.assertEqual(batches, [["GITLAB_WEBHOOK_SECRET"]])
+
+    def test_empty_env_and_empty_db_fall_back_to_default(self):
+        with patch.dict(os.environ, {"SENTRY_DEFAULT_PROJECT": "   "}, clear=False):
+            result, batches = self._run_with_mock_db(
+                {"SENTRY_DEFAULT_PROJECT": "  "},
+                [("SENTRY_DEFAULT_PROJECT", "OPS")],
+            )
+        self.assertEqual(result["SENTRY_DEFAULT_PROJECT"], "OPS")
+        self.assertEqual(batches, [["SENTRY_DEFAULT_PROJECT"]])
 
 
 if __name__ == "__main__":

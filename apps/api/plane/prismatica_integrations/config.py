@@ -113,3 +113,31 @@ INTEGRATION_CONFIG_VARIABLES = [
         "is_encrypted": False,
     },
 ]
+
+INTEGRATION_CONFIG_BY_KEY = {v["key"]: v for v in INTEGRATION_CONFIG_VARIABLES}
+
+
+def get_integration_settings(keys: list[tuple[str, str]]) -> dict[str, str]:
+    """Resolve integration config with non-empty env vars taking precedence over DB rows."""
+    resolved: dict[str, str] = {}
+    missing_from_env: list[dict[str, str]] = []
+    defaults_by_key: dict[str, str] = {}
+
+    for key, default in keys:
+        env_val = (os.environ.get(key) or "").strip()
+        if env_val:
+            resolved[key] = env_val
+        else:
+            defaults_by_key[key] = default
+            missing_from_env.append({"key": key, "default": default})
+
+    if missing_from_env:
+        from plane.license.utils.instance_value import get_configuration_value
+
+        db_values = get_configuration_value(missing_from_env)
+        for item, db_val in zip(missing_from_env, db_values):
+            key = item["key"]
+            trimmed = str(db_val).strip() if db_val is not None else ""
+            resolved[key] = trimmed if trimmed else defaults_by_key[key]
+
+    return resolved

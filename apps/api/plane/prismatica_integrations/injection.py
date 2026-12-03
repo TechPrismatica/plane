@@ -4,11 +4,9 @@
 
 """Idempotent startup wiring into Plane core registries and signals."""
 
-import os
-
 from django.db.models.signals import post_save
 
-from plane.license.utils.instance_value import get_configuration_value
+from plane.prismatica_integrations.config import get_integration_settings
 
 _placed_config_keys = set()
 _placed_url_prefixes = set()
@@ -47,12 +45,14 @@ def _on_issue_saved(sender, instance, created, **kwargs):
     if not created and not (instance.completed_at and instance.state and instance.state.group == "completed"):
         return
     try:
-        (teams_enabled, webhook_url) = get_configuration_value(
+        cfg = get_integration_settings(
             [
-                {"key": "IS_TEAMS_SYNC_ENABLED", "default": os.environ.get("IS_TEAMS_SYNC_ENABLED", "0")},
-                {"key": "TEAMS_INCOMING_WEBHOOK_URL", "default": os.environ.get("TEAMS_INCOMING_WEBHOOK_URL", "")},
+                ("IS_TEAMS_SYNC_ENABLED", "0"),
+                ("TEAMS_INCOMING_WEBHOOK_URL", ""),
             ]
         )
+        teams_enabled = cfg["IS_TEAMS_SYNC_ENABLED"]
+        webhook_url = cfg["TEAMS_INCOMING_WEBHOOK_URL"]
         if teams_enabled != "1" or not (webhook_url or "").strip():
             return
         # Avoid spamming channel on ordinary edits; notify on new external incidents/urgent items or completion
